@@ -2,7 +2,6 @@ package com.example.kursach_za_nedelu.ui
 
 import android.app.Application
 import android.net.Uri
-import android.util.Patterns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.kursach_za_nedelu.data.AppDatabase
@@ -12,10 +11,15 @@ import com.example.kursach_za_nedelu.data.MovieEntity
 import com.example.kursach_za_nedelu.data.SessionManager
 import com.example.kursach_za_nedelu.data.UserEntity
 import com.example.kursach_za_nedelu.data.UserReviewView
+import com.example.kursach_za_nedelu.domain.Account
+import com.example.kursach_za_nedelu.domain.EmailValidator
+import com.example.kursach_za_nedelu.domain.PhoneValidator
+import com.example.kursach_za_nedelu.domain.Validator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -26,7 +30,15 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = AuthRepository(db, session)
     private val userId = session.getUserId()
 
+    private val emailValidator: Validator<String> = EmailValidator()
+    private val phoneValidator: Validator<String> = PhoneValidator()
+
     val user: StateFlow<UserEntity?> = db.userDao().observeById(userId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Объект учётной записи с правами (обычный пользователь или администратор). */
+    val account: StateFlow<Account?> = user
+        .map { entity -> entity?.let { Account.from(it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val favorites: StateFlow<List<MovieEntity>> = db.userMovieDao().observeFavorites(userId)
@@ -39,17 +51,14 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
     val message: StateFlow<String?> = _message.asStateFlow()
 
     fun saveProfile(name: String, email: String, phone: String) {
-        val e = email.trim()
-        val p = phone.trim()
-        when {
-            e.isNotEmpty() && !Patterns.EMAIL_ADDRESS.matcher(e).matches() ->
-                _message.value = "Некорректная почта"
-            p.isNotEmpty() && !PHONE_REGEX.matches(p) ->
-                _message.value = "Некорректный номер телефона"
-            else -> viewModelScope.launch {
-                db.userDao().updateProfile(userId, name.trim(), e, p)
-                _message.value = "Сохранено"
-            }
+        val error = emailValidator.validate(email) ?: phoneValidator.validate(phone)
+        if (error != null) {
+            _message.value = error
+            return
+        }
+        viewModelScope.launch {
+            db.userDao().updateProfile(userId, name.trim(), email.trim(), phone.trim())
+            _message.value = "Сохранено"
         }
     }
 
@@ -78,8 +87,4 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() { _message.value = null }
-
-    private companion object {
-        val PHONE_REGEX = Regex("^\\+?[0-9\\s\\-()]{5,20}$")
-    }
 }

@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.kursach_za_nedelu.data.AppDatabase
 import com.example.kursach_za_nedelu.data.MovieEntity
 import com.example.kursach_za_nedelu.data.SessionManager
+import com.example.kursach_za_nedelu.domain.FavoriteGenresStrategy
+import com.example.kursach_za_nedelu.domain.PopularMoviesStrategy
+import com.example.kursach_za_nedelu.domain.RecommendationService
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,20 +25,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val movieDao = AppDatabase.get(app).movieDao()
     private val userId = SessionManager(app).getUserId()
 
-    /**
-     * Рекомендации строятся по избранному пользователя.
-     * Пока избранного нет, вместо них показываем популярное.
-     */
+    // сначала пробуем рекомендации по избранному, если их нет, показываем популярное
+    private val recommendationService = RecommendationService(
+        listOf(FavoriteGenresStrategy(movieDao), PopularMoviesStrategy(movieDao))
+    )
+
     val state: StateFlow<HomeUiState> = combine(
-        movieDao.observeRecommendations(userId, 10),
-        movieDao.observePopular(10),
+        recommendationService.observe(userId, 10),
         movieDao.observeNewest(10)
-    ) { recommended, popular, newest ->
-        val personal = recommended.isNotEmpty()
-        HomeUiState(
-            recommendationsTitle = if (personal) "Рекомендации" else "Популярное",
-            recommended = if (personal) recommended else popular,
-            newest = newest
-        )
+    ) { recommendations, newest ->
+        HomeUiState(recommendations.title, recommendations.movies, newest)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 }

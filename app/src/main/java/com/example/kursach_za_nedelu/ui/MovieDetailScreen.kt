@@ -14,7 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.kursach_za_nedelu.data.PlatformType
+import com.example.kursach_za_nedelu.domain.Cinema
+import com.example.kursach_za_nedelu.domain.OnlineService
+import com.example.kursach_za_nedelu.domain.ViewingPlatform
 import kotlin.math.roundToInt
 
 private const val PREVIEW_REVIEWS = 3
@@ -79,46 +81,21 @@ fun MovieDetailScreen(
         Text("Описание", style = MaterialTheme.typography.titleMedium)
         Text(movie.description)
 
-        // --- где посмотреть ---
-        val online = d.platforms.filter { it.type == PlatformType.ONLINE }
-        val cinemas = d.platforms.filter { it.type == PlatformType.OFFLINE }
+        // --- где посмотреть (у каждой площадки своя подпись и действие) ---
+        val platforms = d.platforms.map { ViewingPlatform.from(it) }
+        val cinemas = platforms.filterIsInstance<Cinema>()
+        val online = platforms.filterIsInstance<OnlineService>()
 
         Text("Где посмотреть", style = MaterialTheme.typography.titleMedium)
-        if (online.isEmpty() && cinemas.isEmpty()) Text("Информации пока нет")
+        if (platforms.isEmpty()) Text("Информации пока нет")
 
         if (cinemas.isNotEmpty()) {
             Text("Сейчас идёт в кинотеатрах", style = MaterialTheme.typography.labelLarge)
-            cinemas.forEach { cinema ->
-                ListItem(
-                    headlineContent = { Text(cinema.name) },
-                    supportingContent = { cinema.address?.let { Text(it) } },
-                    trailingContent = {
-                        val lat = cinema.latitude
-                        val lon = cinema.longitude
-                        if (lat != null && lon != null) {
-                            TextButton(onClick = {
-                                openLink(context, "https://www.google.com/maps/search/?api=1&query=$lat,$lon")
-                            }) { Text("На карте") }
-                        }
-                    }
-                )
-                HorizontalDivider()
-            }
+            cinemas.forEach { PlatformRow(it, context) }
         }
         if (online.isNotEmpty()) {
             Text("Онлайн", style = MaterialTheme.typography.labelLarge)
-            online.forEach { platform ->
-                ListItem(
-                    headlineContent = { Text(platform.name) },
-                    trailingContent = {
-                        val url = platform.url
-                        if (!url.isNullOrBlank()) {
-                            TextButton(onClick = { openLink(context, url) }) { Text("Открыть") }
-                        }
-                    }
-                )
-                HorizontalDivider()
-            }
+            online.forEach { PlatformRow(it, context) }
         }
 
         // --- отзывы ---
@@ -169,6 +146,22 @@ fun MovieDetailScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PlatformRow(platform: ViewingPlatform, context: Context) {
+    ListItem(
+        headlineContent = { Text(platform.name) },
+        supportingContent = { Text(platform.subtitle()) },
+        trailingContent = {
+            val url = platform.actionUrl()
+            val label = platform.actionLabel()
+            if (url != null && label != null) {
+                TextButton(onClick = { openLink(context, url) }) { Text(label) }
+            }
+        }
+    )
+    HorizontalDivider()
 }
 
 private fun openLink(context: Context, rawUrl: String) {

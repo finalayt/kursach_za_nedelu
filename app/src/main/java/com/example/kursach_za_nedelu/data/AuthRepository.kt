@@ -1,23 +1,28 @@
 package com.example.kursach_za_nedelu.data
 
+import com.example.kursach_za_nedelu.domain.LoginValidator
+import com.example.kursach_za_nedelu.domain.PasswordValidator
+import com.example.kursach_za_nedelu.domain.Validator
+
 sealed class AuthResult {
     data class Success(val user: UserEntity) : AuthResult()
     data class Error(val message: String) : AuthResult()
 }
 
+/** Регистрация, вход, смена пароля. Правила проверки передаются через конструктор. */
 class AuthRepository(
     private val db: AppDatabase,
-    private val session: SessionManager
+    private val session: SessionManager,
+    private val loginValidator: Validator<String> = LoginValidator(),
+    private val passwordValidator: Validator<String> = PasswordValidator()
 ) {
     private val userDao get() = db.userDao()
 
     suspend fun register(login: String, password: String, confirm: String): AuthResult {
         val name = normalize(login)
-        when {
-            name.length < 3 -> return AuthResult.Error("Логин должен быть не короче 3 символов")
-            password.length < 6 -> return AuthResult.Error("Пароль должен быть не короче 6 символов")
-            password != confirm -> return AuthResult.Error("Пароли не совпадают")
-        }
+        loginValidator.validate(name)?.let { return AuthResult.Error(it) }
+        passwordValidator.validate(password)?.let { return AuthResult.Error(it) }
+        if (password != confirm) return AuthResult.Error("Пароли не совпадают")
         if (userDao.findByLogin(name) != null) {
             return AuthResult.Error("Такой логин уже занят")
         }
@@ -62,17 +67,14 @@ class AuthRepository(
         userId: Long, oldPassword: String, newPassword: String, confirm: String
     ): String? {
         val user = userDao.findById(userId) ?: return "Пользователь не найден"
-        return when {
-            !PasswordHasher.verify(oldPassword, user.salt, user.passwordHash) ->
-                "Текущий пароль указан неверно"
-            newPassword.length < 6 -> "Новый пароль должен быть не короче 6 символов"
-            newPassword != confirm -> "Пароли не совпадают"
-            else -> {
-                val salt = PasswordHasher.newSalt()
-                userDao.updatePassword(userId, PasswordHasher.hash(newPassword, salt), salt)
-                null
-            }
+        if (!PasswordHasher.verify(oldPassword, user.salt, user.passwordHash)) {
+            return "Текущий пароль указан неверно"
         }
+        passwordValidator.validate(newPassword)?.let { return it }
+        if (newPassword != confirm) return "Пароли не совпадают"
+        val salt = PasswordHasher.newSalt()
+        userDao.updatePassword(userId, PasswordHasher.hash(newPassword, salt), salt)
+        return null
     }
 
     fun logout() = session.clear()

@@ -2,7 +2,6 @@ package com.example.kursach_za_nedelu.ui
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -25,7 +24,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.kursach_za_nedelu.data.UserRole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -39,6 +37,7 @@ fun ProfileScreen(
     onLoggedOut: () -> Unit
 ) {
     val user by profileVm.user.collectAsState()
+    val account by profileVm.account.collectAsState()
     val message by profileVm.message.collectAsState()
 
     // поля заполняются один раз, когда пользователь загрузился из базы
@@ -97,7 +96,7 @@ fun ProfileScreen(
             ProfileRow("Избранные фильмы", onClick = onOpenFavorites)
             ProfileRow("Мои оценки", onClick = onOpenRatings)
             ProfileRow("Сменить пароль", onClick = { showPasswordDialog = true })
-            if (user?.role == UserRole.ADMIN) {
+            if (account?.canManageContent() == true) {
                 ProfileRow("Админ-панель", onClick = onOpenAdmin)
             }
             ProfileRow(

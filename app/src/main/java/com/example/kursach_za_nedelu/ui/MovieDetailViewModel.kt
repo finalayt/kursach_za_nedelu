@@ -9,6 +9,7 @@ import com.example.kursach_za_nedelu.data.MovieWithDetails
 import com.example.kursach_za_nedelu.data.ReviewEntity
 import com.example.kursach_za_nedelu.data.ReviewView
 import com.example.kursach_za_nedelu.data.SessionManager
+import com.example.kursach_za_nedelu.domain.RatingValidator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +25,7 @@ class MovieDetailViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.get(app)
     private val userId = SessionManager(app).getUserId()
     private val movieId = MutableStateFlow<Long?>(null)
+    private val ratingValidator = RatingValidator()
 
     val movie: StateFlow<MovieWithDetails?> = movieId
         .flatMapLatest { id -> if (id == null) flowOf(null) else db.movieDao().observeDetails(id) }
@@ -62,6 +64,7 @@ class MovieDetailViewModel(app: Application) : AndroidViewModel(app) {
     /** Создаёт отзыв или обновляет уже написанный. Рейтинг фильма пересчитывается. */
     fun saveReview(text: String, rating: Int) {
         val id = movieId.value ?: return
+        if (ratingValidator.validate(rating) != null) return
         viewModelScope.launch {
             val existing = myReview.value
             db.reviewDao().saveReview(
@@ -70,7 +73,7 @@ class MovieDetailViewModel(app: Application) : AndroidViewModel(app) {
                     userId = userId,
                     movieId = id,
                     text = text.trim(),
-                    rating = rating.coerceIn(1, 10),
+                    rating = rating,
                     createdAt = existing?.createdAt ?: System.currentTimeMillis()
                 )
             )
